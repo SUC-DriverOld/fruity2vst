@@ -2,7 +2,7 @@
 
 Run it again after adding or removing plugins:
 
-    python tools/make_iss.py              # payload: ../dist
+    python tools/make_iss.py              # payload: dist/ (gitignored)
     python tools/make_iss.py <payload>    # payload somewhere else
 """
 import os
@@ -10,7 +10,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DIST = os.path.abspath(os.path.join(REPO, "..", "dist"))
+DIST = os.path.join(REPO, "dist")
 OUT = os.path.join(REPO, "install", "fruity2vst.iss")
 COMPANY = "Image-Line"
 
@@ -43,7 +43,7 @@ def main():
     a('  #define CompanyName "%s"' % COMPANY)
     a("#endif")
     a("#ifndef DistDir")
-    a('  #define DistDir "..\\..\\dist"')
+    a('  #define DistDir "..\\dist"')
     a("#endif")
     a("")
     a("[Setup]")

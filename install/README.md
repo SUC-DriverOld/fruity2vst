@@ -6,12 +6,13 @@ uninstaller and no COM registration, so removing the folder removes everything.
 
 ## Build
 
-The script expects the payload in `dist/` next to the repository:
+The script expects the payload in `dist/` inside the repository (gitignored):
 
 ```
 <repo>/
-    fruity2vst/            sources
     dist/                  one folder per plugin, produced by the packaging step
+    install/               this script
+    src/                   sources
 ```
 
 Compile with Inno Setup 6:

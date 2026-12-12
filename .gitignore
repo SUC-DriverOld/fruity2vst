@@ -9,6 +9,9 @@ cmake-build-*/
 .idea/
 .vscode/
 
+# Packaged plugin payload (native modules and their resources, never committed)
+dist/
+
 # Compiled artifacts
 *.vst3
 *.dll

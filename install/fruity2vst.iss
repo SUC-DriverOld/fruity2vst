@@ -6,7 +6,7 @@
   #define CompanyName "Image-Line"
 #endif
 #ifndef DistDir
-  #define DistDir "..\..\dist"
+  #define DistDir "..\dist"
 #endif
 
 [Setup]

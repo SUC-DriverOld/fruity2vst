@@ -48,7 +48,7 @@ inside it, next to the native DLL and its data folders.
                               dsp_ippv2_x64, freetype_x64, ...)
 ```
 
-Copy the whole `dist` folder over, then rescan plugins in your DAW. The shell
+Copy the contents of the `dist` folder (built locally, see `tools/`) over, then rescan plugins in your DAW. The shell
 registers its own folder and its parents as DLL search paths, so the shared
 DLLs are resolved from the parent folder and kept only once.
 
