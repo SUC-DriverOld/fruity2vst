@@ -108,8 +108,9 @@ next to the module and one level up.
 - `F2V_COMPAT_PATCHES` contains offsets inside the loaded module and therefore
   breaks with every new build of the target. Leave the list empty unless you
   maintain the target yourself.
-- The bridge has no VST3 parameters. Every knob stays in the plugin's own
-  editor and is persisted through the plugin's state chunk, so the DAW cannot
-  automate it and the plugin does not report values back to the host.
+- Knobs are addressed by index: `Message(index, value, flags)` where flags 1
+  writes, 2 reads and `1 | 0x20` takes a value normalized to 0..1. The bridge
+  probes every index at load time to learn its range and exposes it as a VST3
+  parameter named `Param N`.
 - Only use this with plugins you are allowed to use, and do not distribute
   native plugin binaries that are not yours.

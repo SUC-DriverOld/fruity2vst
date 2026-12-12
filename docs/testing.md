@@ -31,7 +31,7 @@ Steps:
 | 07 | `setupProcessing` | 512 samples, 44100 Hz |
 | 08 | `setActive(true)` | |
 | 09 | `process` | output of a 440 Hz sine is finite and not silent |
-| 10 | parameters | parameter count is zero |
+| 10 | parameters | count matches the probe, `setParamNormalized` round trip |
 | 11 | `getState` | plugin state saved with a 12 byte header |
 | 12 | `getState` | chunk header parsed, size consistent |
 | 12 | `setState` | restored into a second instance, chunk compared byte for byte |

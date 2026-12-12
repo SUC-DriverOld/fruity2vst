@@ -75,9 +75,16 @@ tresult ShellProcessor::queryInterface(const TUID iid, void **obj) {
 
 tresult ShellProcessor::initialize(FUnknown * /*context*/) {
     if (initialized) return kResultFalse;
-    if (!host.loadNativeModule(gModule)) return kResultFalse;
+    ensureLoaded();
+    if (!host.isLoaded()) return kResultFalse;
     initialized = true;
     return kResultOk;
+}
+
+// Some hosts query the parameter list before initialize(); load the native
+// module on first use so both orders work.
+void ShellProcessor::ensureLoaded() {
+    if (!host.isLoaded()) host.loadNativeModule(gModule);
 }
 
 tresult ShellProcessor::terminate() {
@@ -179,9 +186,27 @@ tresult ShellProcessor::setProcessing(TBool state) {
     return kResultOk;
 }
 
-// process(): run the audio bridge.  The bridge exposes no VST3 parameters, so
-// parameter changes from the host are not forwarded to the plugin.
+// process(): forward automation and the transport, then run the audio bridge.
 tresult ShellProcessor::process(ProcessData &data) {
+    if (data.processContext) {
+        const ProcessContext *ctx = (const ProcessContext *)data.processContext;
+        double tempo = (ctx->state & kTempoValid) ? ctx->tempo : 0.0;
+        if (tempo <= 0.0) tempo = 120.0;            // a plugin needs a sane value
+        host.setTransport(tempo, 4, (int64_t)ctx->projectTimeSamples);
+    }
+    if (data.inputParameterChanges) {
+        int32 count = data.inputParameterChanges->getParameterCount();
+        for (int32 i = 0; i < count; ++i) {
+            IParamValueQueue *queue = data.inputParameterChanges->getParameterData(i);
+            if (!queue) continue;
+            int32 points = queue->getPointCount();
+            if (points <= 0) continue;
+            int32 offset = 0;
+            double value = 0;
+            queue->getPoint(points - 1, offset, value);
+            host.setParamNormalized((int)queue->getParameterId(), value);
+        }
+    }
     if (data.numSamples > 0 && data.inputs && data.numInputs > 0 &&
         data.outputs && data.numOutputs > 0) {
         AudioBusBuffers &in  = data.inputs[0];
@@ -204,20 +229,68 @@ tresult ShellProcessor::setComponentState(IBStream *stream) {
     return setState(stream);
 }
 
-// The bridge exposes no parameters: all knobs live in the plugin's own editor
-// and are persisted through its state chunk.
-tresult ShellProcessor::getParameterInfo(int32, ParameterInfo &) { return kInvalidArgument; }
-
-NormalizedValue ShellProcessor::getParamNormalized(ParamID) { return 0; }
-
-tresult ShellProcessor::setParamNormalized(ParamID, NormalizedValue) { return kInvalidArgument; }
-
-tresult ShellProcessor::getParamStringByValue(ParamID, NormalizedValue, String128) {
-    return kInvalidArgument;
+// One VST3 parameter per knob the plugin exposes; the values stay in the
+// plugin's own unit and are only normalized for the host.
+tresult ShellProcessor::getParameterInfo(int32 index, ParameterInfo &info) {
+    ensureLoaded();
+    if (index < 0 || index >= host.paramCount()) return kInvalidArgument;
+    memset(&info, 0, sizeof(info));
+    info.id = (ParamID)index;
+    char title[64];
+    snprintf(title, sizeof(title), "Param %d", index + 1);
+    strToStrBuf(info.title, 128, title);
+    strToStrBuf(info.units, 128, "");
+    info.defaultNormalizedValue = 0;
+    info.stepCount = 0;
+    info.flags = kCanAutomate;
+    return kResultOk;
 }
 
-tresult ShellProcessor::getParamValueByString(ParamID, String128, NormalizedValue &) {
-    return kInvalidArgument;
+NormalizedValue ShellProcessor::getParamNormalized(ParamID id) {
+    return host.paramNormalized((int)id);
+}
+
+tresult ShellProcessor::setParamNormalized(ParamID id, NormalizedValue value) {
+    if ((int)id < 0 || (int)id >= host.paramCount()) return kInvalidArgument;
+    host.setParamNormalized((int)id, value);
+    return kResultOk;
+}
+
+// The plugin reports a knob change; pass it to the host so it is recorded.
+void ShellProcessor::onParamChanged(void *user, int index, double value) {
+    ShellProcessor *self = (ShellProcessor *)user;
+    if (!self->handler_) return;
+    ParamID id = (ParamID)index;
+    self->handler_->performEdit(id, value);
+}
+
+tresult ShellProcessor::setComponentHandler(IComponentHandler *handler) {
+    handler_ = handler;
+    host.setParamListener(&ShellProcessor::onParamChanged, this);
+    return kResultOk;
+}
+
+tresult ShellProcessor::getParamStringByValue(ParamID id, NormalizedValue value, String128 s) {
+    if (!s || (int)id < 0 || (int)id >= host.paramCount()) return kInvalidArgument;
+    char tmp[32];
+    snprintf(tmp, sizeof(tmp), "%.1f%%", value * 100.0);
+    strToStrBuf(s, 128, tmp);
+    return kResultOk;
+}
+
+tresult ShellProcessor::getParamValueByString(ParamID id, String128 s, NormalizedValue &value) {
+    if (!s || (int)id < 0 || (int)id >= host.paramCount()) return kInvalidArgument;
+    char tmp[128];
+    int i = 0;
+    for (; i + 1 < (int)sizeof(tmp) && s[i]; ++i) tmp[i] = (char)s[i];
+    tmp[i] = 0;
+    char *end = nullptr;
+    double d = strtod(tmp, &end);
+    if (end == tmp) return kResultFalse;
+    value = d / 100.0;
+    if (value < 0) value = 0;
+    if (value > 1) value = 1;
+    return kResultOk;
 }
 
 // createView: the SDK passes the view type "editor"; compare case-insensitively
@@ -296,14 +369,15 @@ tresult ShellPlugView::removed() {
 tresult ShellPlugView::getSize(ViewRect *size) {
     if (!size) return kInvalidArgument;
     size->left = 0; size->top = 0;
-    size->right = kEditorW; size->bottom = kEditorH;
+    size->right = host->editorWidth();
+    size->bottom = host->editorHeight();
     return kResultOk;
 }
 
 tresult ShellPlugView::checkSizeConstraint(ViewRect *rect) {
     if (!rect) return kInvalidArgument;
-    rect->right = rect->left + kEditorW;
-    rect->bottom = rect->top + kEditorH;
+    rect->right = rect->left + host->editorWidth();
+    rect->bottom = rect->top + host->editorHeight();
     return kResultOk;
 }
 

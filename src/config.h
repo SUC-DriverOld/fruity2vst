@@ -96,6 +96,15 @@ static const CompatPatch kCompatPatches[] = F2V_COMPAT_PATCHES;
 static const int32_t kEditorW = F2V_EDITOR_W;
 static const int32_t kEditorH = F2V_EDITOR_H;
 
+// ---- Parameters ------------------------------------------------------------
+// The plugin exposes its knobs through Message(index, value, flags): flags 1
+// writes the value, flags 2 reads it back, and flags 1|0x20 takes a value in
+// 0..2^30 that the plugin maps onto its own range.  The bridge probes the
+// range of every index at load time and exposes the result as VST3 parameters.
+#ifndef F2V_MAX_PARAMS
+#  define F2V_MAX_PARAMS     64
+#endif
+
 // ---- State chunk -----------------------------------------------------------
 // The plugin's own state is passed through unchanged; only a small header is
 // added so a chunk from another plugin is rejected.

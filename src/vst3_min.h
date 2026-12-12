@@ -192,6 +192,26 @@ struct ProcessData {
 static_assert(offsetof(ProcessData, inputParameterChanges) == 40);
 static_assert(offsetof(ProcessData, processContext) == 72);
 
+// The first fields of the VST3 process context.  Only the tempo and the play
+// position are used; the time signature moved between SDK versions, so a fixed
+// 4/4 is assumed for it.
+struct ProcessContext {
+    uint32 state;                     // +0
+    double sampleRate;                // +8
+    int64  projectTimeSamples;        // +16
+    double systemTime;                // +24
+    int64  continousTimeSamples;      // +32
+    double projectTimeMusic;          // +40
+    double barPositionMusic;          // +48
+    double cycleStartMusic;           // +56
+    double cycleEndMusic;             // +64
+    double tempo;                     // +72
+};
+static_assert(offsetof(ProcessContext, tempo) == 72);
+
+// ProcessContext::state flags used here.
+static const uint32 kTempoValid = 1u << 10;
+
 struct ParameterInfo {
     ParamID id;                             // +0
     String128 title;                        // +4
@@ -274,7 +294,15 @@ public:
 // Extended connection point (VST3 specific messages).
 class IVstConnectionPoint : public IConnectionPoint {};
 
-class IComponentHandler;   // host callback object, not used beyond storing
+// The host's edit callback: performEdit reports a change that the plugin made
+// itself (a knob moved in the native editor) so the DAW can record it.
+class IComponentHandler : public FUnknown {
+public:
+    virtual tresult beginEdit(ParamID id) = 0;                                     // [3]
+    virtual tresult performEdit(ParamID id, double valueNormalized) = 0;             // [4]
+    virtual tresult endEdit(ParamID id) = 0;                                       // [5]
+    virtual tresult restartComponent(int32 flags) = 0;                             // [6]
+};
 
 // Declaration order is the vtable order and follows the VST3 SDK exactly.
 class IEditController : public IPluginBase {

@@ -193,7 +193,10 @@ bool FruityPlugHostImpl::loadNativeModule(HMODULE vst3Module) {
     }
     dataPath.clear();
     for (const auto &d : dirs) {
-        if (fileExists(d + "\\Data\\Presets")) {
+        // The data root is the folder next to the module that owns the "Data"
+        // tree.  Most plugins store presets in Data\Presets, but some only keep
+        // other tables there, so the plain Data folder counts as well.
+        if (fileExists(d + "\\Data\\Presets") || fileExists(d + "\\Data")) {
             char full[MAX_PATH];
             dataPath = GetFullPathNameA(d.c_str(), MAX_PATH, full, nullptr) ? full : d;
             break;
@@ -249,7 +252,161 @@ bool FruityPlugHostImpl::loadNativeModule(HMODULE vst3Module) {
     plug->vt->Dispatcher(plug, 11, 0, 1);        // editor visibility
     plug->vt->Dispatcher(plug, 1, 0, 0);         // state change
 
+    refreshParams();
+    queryEditorSize();
     return true;
+}
+
+// A knob moved inside the plugin: map the raw value to 0..1 and tell the host.
+void FruityPlugHostImpl::onPluginParamChanged(int plugIndex, intptr_t raw) {
+    if (!plug || plugIndex < 0) return;
+    for (int slot = 0; slot < paramCount_; ++slot) {
+        if (paramPluginIndex_[slot] != plugIndex) continue;
+        double span = (double)paramMax_[slot] - (double)paramMin_[slot];
+        if (span <= 0.0) return;
+        double value = ((double)raw - (double)paramMin_[slot]) / span;
+        // A few plugins report related values that are not the knob itself;
+        // only forward values that are close to the known range.
+        if (value < -0.25 || value > 1.25) return;
+        if (value < 0.0) value = 0.0;
+        if (value > 1.0) value = 1.0;
+        paramNorm_[slot] = (float)value;
+        if (paramListener_) paramListener_(paramListenerData_, slot, value);
+        return;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Editor geometry
+// ---------------------------------------------------------------------------
+// FL plugins answer Dispatcher(op 5) with {minW, minH, maxW, maxH} in the first
+// out pointer and {stepX, stepY} in the second, which also tells whether the
+// editor can be resized.
+void FruityPlugHostImpl::queryEditorSize() {
+    editorW_ = kEditorW;
+    editorH_ = kEditorH;
+    editorResizable_ = false;
+    if (!plug) return;
+
+    int32_t size[4] = { 0, 0, 0, 0 };
+    int32_t step[2] = { 0, 0 };
+    plug->vt->Dispatcher(plug, 5, (intptr_t)size, (intptr_t)step);
+
+    int32_t width = size[0] > 0 ? size[0] : size[2];
+    int32_t height = size[1] > 0 ? size[1] : size[3];
+    if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return;
+    editorW_ = width;
+    editorH_ = height;
+    editorResizable_ = (size[2] > size[0] || size[3] > size[1]);
+}
+
+// ---------------------------------------------------------------------------
+// Transport (tempo and play position)
+// ---------------------------------------------------------------------------
+// FL tells a plugin about the transport with Dispatcher(op 14) for the tempo
+// (a {double tempo; int32 time signature} struct) and Dispatcher(op 13) when
+// the play position moved, after which the plugin asks the host for it through
+// host callback 36 with flags 1 and an output pointer.
+struct TransportInfo {
+    double tempo;
+    int32_t timeSigNumerator;
+};
+
+void FruityPlugHostImpl::setTransport(double tempo, int timeSigNumerator, int64_t samplePosition) {
+    if (!plug) return;
+    if (tempo <= 0.0) return;
+
+    samplePosition_ = samplePosition;
+    bool tempoChanged = (tempo != transportTempo_) || (timeSigNumerator != transportSig_);
+    if (tempoChanged) {
+        transportTempo_ = tempo;
+        transportSig_ = timeSigNumerator;
+        TransportInfo info;
+        info.tempo = tempo;
+        info.timeSigNumerator = timeSigNumerator;
+        EnterCriticalSection(&cs);
+        plug->vt->Dispatcher(plug, 14, 0, (intptr_t)&info);
+        LeaveCriticalSection(&cs);
+    }
+    EnterCriticalSection(&cs);
+    plug->vt->Dispatcher(plug, 13, 0, 0);          // position changed
+    LeaveCriticalSection(&cs);
+}
+
+// ---------------------------------------------------------------------------
+// Parameters
+// ---------------------------------------------------------------------------
+// Two calls describe a knob: Message(index, 0, 2) reads the value in the
+// plugin's own unit and Message(index, value, 1 | 0x20) writes a value that is
+// normalized to 0..1 (scaled by 2^30).  The range is discovered by writing both
+// ends once and restoring the original value, which makes every index usable as
+// a normalized VST3 parameter without knowing the plugin's unit.
+static const int32_t kNormScale = 0x40000000;
+
+int32_t FruityPlugHostImpl::readParamRaw(int plugIndex) {
+    return (int32_t)plug->vt->Message(plug, plugIndex, 0, 2);
+}
+
+void FruityPlugHostImpl::writeParamNormalized(int plugIndex, double value) {
+    if (value < 0) value = 0;
+    if (value > 1) value = 1;
+    plug->vt->Message(plug, plugIndex, (intptr_t)(int32_t)(value * kNormScale + 0.5), 1 | 0x20);
+}
+
+// Reads and writes one index.  Some plugins fault on indices that are not
+// knobs, so every access is guarded; the probe stops at the first fault.
+bool FruityPlugHostImpl::probeParam(int plugIndex, int32_t &low, int32_t &high,
+                                    int32_t &original) {
+    __try {
+        original = readParamRaw(plugIndex);
+        writeParamNormalized(plugIndex, 1.0);
+        high = readParamRaw(plugIndex);
+        writeParamNormalized(plugIndex, 0.0);
+        low = readParamRaw(plugIndex);
+        plug->vt->Message(plug, plugIndex, original, 1);        // restore
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void FruityPlugHostImpl::refreshParams() {
+    paramCount_ = 0;
+    if (!plug) return;
+    for (int plugIndex = 0; plugIndex < F2V_MAX_PARAMS; ++plugIndex) {
+        int32_t original = 0, high = 0, low = 0;
+        if (!probeParam(plugIndex, low, high, original)) return;
+        if (high == low) continue;                             // no such knob
+        int slot = paramCount_++;
+        paramPluginIndex_[slot] = plugIndex;
+        paramMin_[slot] = low;
+        paramMax_[slot] = high;
+        double span = (double)high - (double)low;
+        double current = span != 0.0 ? ((double)original - (double)low) / span : 0.0;
+        if (current < 0) current = 0;
+        if (current > 1) current = 1;
+        paramNorm_[slot] = (float)current;
+    }
+}
+
+double FruityPlugHostImpl::paramNormalized(int index) const {
+    if (index < 0 || index >= paramCount_) return 0.0;
+    return paramNorm_[index];
+}
+
+void FruityPlugHostImpl::setParamNormalized(int index, double value) {
+    if (!plug || index < 0 || index >= paramCount_) return;
+    if (value < 0) value = 0;
+    if (value > 1) value = 1;
+    EnterCriticalSection(&cs);
+    writeParamNormalized(paramPluginIndex_[index], value);
+    int32_t raw = readParamRaw(paramPluginIndex_[index]);
+    double span = (double)paramMax_[index] - (double)paramMin_[index];
+    double normalized = span != 0.0 ? ((double)raw - (double)paramMin_[index]) / span : value;
+    if (normalized < 0) normalized = 0;
+    if (normalized > 1) normalized = 1;
+    paramNorm_[index] = (float)normalized;
+    LeaveCriticalSection(&cs);
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +504,7 @@ bool FruityPlugHostImpl::restoreState(const uint8_t *data, size_t size) {
         }
     }
 
+    refreshParams();   // the restored state may move any knob
     return true;
 }
 
@@ -395,7 +553,7 @@ bool FruityPlugHostImpl::showEditor(HWND parent) {
     SetParent(ed, parent);
     LONG_PTR st = GetWindowLongPtrA(ed, GWL_STYLE);
     SetWindowLongPtrA(ed, GWL_STYLE, (st & 0x2930FFFF) | 0x56000000);   // child | visible | clip siblings
-    SetWindowPos(ed, nullptr, 0, 0, kEditorW, kEditorH, 0x64);
+    SetWindowPos(ed, nullptr, 0, 0, editorW_, editorH_, 0x64);
     plug->vt->Dispatcher(plug, 11, 0, 1);
     plug->vt->Dispatcher(plug, 1, 0, 0);
     SetTimer(ed, 0x54DE, 25, nullptr);           // keeps the editor's message loop alive
@@ -463,6 +621,9 @@ intptr_t HostFace_hostCallback(char *face, intptr_t /*magic*/, int opcode,
                                intptr_t p1, intptr_t p2) {
     FruityPlugHostImpl *h = faceOwner(face);
     switch (opcode) {
+    case 36:                                       // transport query
+        if (p2) *(int64_t *)p2 = h->samplePosition_;
+        return 1;
     case TFruityPlugHost::HostCB_GetPathManager:
         return (intptr_t)((char *)h + 32);
     case TFruityPlugHost::HostCB_GetEditorWindow:
@@ -482,11 +643,12 @@ intptr_t HostFace_hostCallback(char *face, intptr_t /*magic*/, int opcode,
     }
 }
 
-// Slot [1]: the plugin reports a parameter change from its own editor.  The
-// bridge exposes no VST3 parameters, so these notifications are ignored; the
-// value is already stored inside the plugin and travels in its state chunk.
-intptr_t HostFace_onMessage(char *, void * /*plug*/, int /*id*/, intptr_t /*a2*/,
+// Slot [1]: the plugin reports a knob change from its own editor.  id is the
+// knob index and a2 its new value in the plugin's own unit; the normalized
+// value is forwarded to the host so the DAW records the move.
+intptr_t HostFace_onMessage(char *face, void * /*plug*/, int id, intptr_t a2,
                             intptr_t /*a3*/) {
+    faceOwner(face)->onPluginParamChanged(id, a2);
     return 0;
 }
 

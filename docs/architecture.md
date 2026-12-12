@@ -54,7 +54,7 @@ lock, so automation and audio never reach the plugin at the same time.
 ## Fixed assumptions
 
 - One stereo main input and one stereo main output, 32-bit float only.
-- No parameters: every knob belongs to the plugin's own editor and is
-  persisted inside the plugin's state chunk.
+- Parameters: one per knob, discovered by probing `Message(index, value,
+  flags)`; the range of each index is measured once and cached.
 - The plugin is created through the export `CreatePlugInstance`.
 - The editor is a Win32 window (`HWND` platform type) of fixed size.

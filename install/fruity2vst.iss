@@ -37,12 +37,14 @@ Name: "custom"; Description: "Choose plugins"; Flags: iscustom
 [Components]
 Name: "core"; Description: "Shared runtime DLLs (required)"; Types: full; Flags: fixed
 Name: "engine"; Description: "Shared engine module (required)"; Types: full; Flags: fixed
+Name: "plug_distructor"; Description: "Distructor"; Types: full
 Name: "plug_equo"; Description: "EQUO"; Types: full
-Name: "plug_emphasis"; Description: "Emphasis"; Types: full
+Name: "plug_effector"; Description: "Effector"; Types: full
 Name: "plug_emphasizer"; Description: "Emphasizer"; Types: full
 Name: "plug_frequency_shifter"; Description: "Frequency Shifter"; Types: full
 Name: "plug_fruity_7_band_eq"; Description: "Fruity 7 Band EQ"; Types: full
 Name: "plug_fruity_balance"; Description: "Fruity Balance"; Types: full
+Name: "plug_fruity_bass_boost"; Description: "Fruity Bass Boost"; Types: full
 Name: "plug_fruity_blood_overdrive"; Description: "Fruity Blood Overdrive"; Types: full
 Name: "plug_fruity_center"; Description: "Fruity Center"; Types: full
 Name: "plug_fruity_chorus"; Description: "Fruity Chorus"; Types: full
@@ -55,19 +57,28 @@ Name: "plug_fruity_fast_dist"; Description: "Fruity Fast Dist"; Types: full
 Name: "plug_fruity_fast_lp"; Description: "Fruity Fast LP"; Types: full
 Name: "plug_fruity_filter"; Description: "Fruity Filter"; Types: full
 Name: "plug_fruity_flanger"; Description: "Fruity Flanger"; Types: full
+Name: "plug_fruity_flangus"; Description: "Fruity Flangus"; Types: full
 Name: "plug_fruity_free_filter"; Description: "Fruity Free Filter"; Types: full
 Name: "plug_fruity_limiter"; Description: "Fruity Limiter"; Types: full
 Name: "plug_fruity_multiband_compressor"; Description: "Fruity Multiband Compressor"; Types: full
+Name: "plug_fruity_mute_2"; Description: "Fruity Mute 2"; Types: full
+Name: "plug_fruity_panomatic"; Description: "Fruity PanOMatic"; Types: full
+Name: "plug_fruity_parametric_eq"; Description: "Fruity Parametric EQ"; Types: full
 Name: "plug_fruity_parametric_eq_2"; Description: "Fruity Parametric EQ 2"; Types: full
+Name: "plug_fruity_peak_controller"; Description: "Fruity Peak Controller"; Types: full
+Name: "plug_fruity_phase_inverter"; Description: "Fruity Phase Inverter"; Types: full
 Name: "plug_fruity_phaser"; Description: "Fruity Phaser"; Types: full
 Name: "plug_fruity_reeverb"; Description: "Fruity Reeverb"; Types: full
 Name: "plug_fruity_reeverb_2"; Description: "Fruity Reeverb 2"; Types: full
 Name: "plug_fruity_scratcher"; Description: "Fruity Scratcher"; Types: full
 Name: "plug_fruity_soft_clipper"; Description: "Fruity Soft Clipper"; Types: full
+Name: "plug_fruity_spectroman"; Description: "Fruity Spectroman"; Types: full
+Name: "plug_fruity_squeeze"; Description: "Fruity Squeeze"; Types: full
 Name: "plug_fruity_stereo_enhancer"; Description: "Fruity Stereo Enhancer"; Types: full
 Name: "plug_fruity_stereo_shaper"; Description: "Fruity Stereo Shaper"; Types: full
 Name: "plug_fruity_vocoder"; Description: "Fruity Vocoder"; Types: full
 Name: "plug_fruity_waveshaper"; Description: "Fruity WaveShaper"; Types: full
+Name: "plug_fruity_db_meter"; Description: "Fruity dB Meter"; Types: full
 Name: "plug_gross_beat"; Description: "Gross Beat"; Types: full
 Name: "plug_hyper_chorus"; Description: "Hyper Chorus"; Types: full
 Name: "plug_low_lifter"; Description: "Low Lifter"; Types: full
@@ -78,10 +89,12 @@ Name: "plug_pitch_shifter"; Description: "Pitch Shifter"; Types: full
 Name: "plug_soundgoodizer"; Description: "Soundgoodizer"; Types: full
 Name: "plug_spreader"; Description: "Spreader"; Types: full
 Name: "plug_transient_processor"; Description: "Transient Processor"; Types: full
-Name: "plug_tuner"; Description: "Tuner"; Types: full
+Name: "plug_transmitter"; Description: "Transmitter"; Types: full
+Name: "plug_transporter"; Description: "Transporter"; Types: full
 Name: "plug_vintage_chorus"; Description: "Vintage Chorus"; Types: full
 Name: "plug_vintage_phaser"; Description: "Vintage Phaser"; Types: full
 Name: "plug_vocodex"; Description: "Vocodex"; Types: full
+Name: "plug_wave_candy"; Description: "Wave Candy"; Types: full
 
 [Files]
 Source: "{#DistDir}\Blend2D.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
@@ -92,12 +105,14 @@ Source: "{#DistDir}\ILTools_x64.dll"; DestDir: "{app}"; Components: core; Flags:
 Source: "{#DistDir}\ildsp_x64.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "{#DistDir}\ILSvg_x64.dll"; DestDir: "{app}"; Components: core; Flags: ignoreversion
 Source: "{#DistDir}\Frequency Splitter\engine_x64.dll"; DestDir: "{app}\Frequency Splitter"; Components: engine; Flags: ignoreversion
+Source: "{#DistDir}\Distructor\*"; DestDir: "{app}\Distructor"; Components: plug_distructor; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\EQUO\*"; DestDir: "{app}\EQUO"; Components: plug_equo; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "{#DistDir}\Emphasis\*"; DestDir: "{app}\Emphasis"; Components: plug_emphasis; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Effector\*"; DestDir: "{app}\Effector"; Components: plug_effector; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Emphasizer\*"; DestDir: "{app}\Emphasizer"; Components: plug_emphasizer; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Frequency Shifter\*"; DestDir: "{app}\Frequency Shifter"; Components: plug_frequency_shifter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity 7 Band EQ\*"; DestDir: "{app}\Fruity 7 Band EQ"; Components: plug_fruity_7_band_eq; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Balance\*"; DestDir: "{app}\Fruity Balance"; Components: plug_fruity_balance; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Bass Boost\*"; DestDir: "{app}\Fruity Bass Boost"; Components: plug_fruity_bass_boost; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Blood Overdrive\*"; DestDir: "{app}\Fruity Blood Overdrive"; Components: plug_fruity_blood_overdrive; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Center\*"; DestDir: "{app}\Fruity Center"; Components: plug_fruity_center; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Chorus\*"; DestDir: "{app}\Fruity Chorus"; Components: plug_fruity_chorus; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -110,19 +125,28 @@ Source: "{#DistDir}\Fruity Fast Dist\*"; DestDir: "{app}\Fruity Fast Dist"; Comp
 Source: "{#DistDir}\Fruity Fast LP\*"; DestDir: "{app}\Fruity Fast LP"; Components: plug_fruity_fast_lp; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Filter\*"; DestDir: "{app}\Fruity Filter"; Components: plug_fruity_filter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Flanger\*"; DestDir: "{app}\Fruity Flanger"; Components: plug_fruity_flanger; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Flangus\*"; DestDir: "{app}\Fruity Flangus"; Components: plug_fruity_flangus; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Free Filter\*"; DestDir: "{app}\Fruity Free Filter"; Components: plug_fruity_free_filter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Limiter\*"; DestDir: "{app}\Fruity Limiter"; Components: plug_fruity_limiter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Multiband Compressor\*"; DestDir: "{app}\Fruity Multiband Compressor"; Components: plug_fruity_multiband_compressor; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Mute 2\*"; DestDir: "{app}\Fruity Mute 2"; Components: plug_fruity_mute_2; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity PanOMatic\*"; DestDir: "{app}\Fruity PanOMatic"; Components: plug_fruity_panomatic; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Parametric EQ\*"; DestDir: "{app}\Fruity Parametric EQ"; Components: plug_fruity_parametric_eq; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Parametric EQ 2\*"; DestDir: "{app}\Fruity Parametric EQ 2"; Components: plug_fruity_parametric_eq_2; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Peak Controller\*"; DestDir: "{app}\Fruity Peak Controller"; Components: plug_fruity_peak_controller; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Phase Inverter\*"; DestDir: "{app}\Fruity Phase Inverter"; Components: plug_fruity_phase_inverter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Phaser\*"; DestDir: "{app}\Fruity Phaser"; Components: plug_fruity_phaser; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Reeverb\*"; DestDir: "{app}\Fruity Reeverb"; Components: plug_fruity_reeverb; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Reeverb 2\*"; DestDir: "{app}\Fruity Reeverb 2"; Components: plug_fruity_reeverb_2; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Scratcher\*"; DestDir: "{app}\Fruity Scratcher"; Components: plug_fruity_scratcher; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Soft Clipper\*"; DestDir: "{app}\Fruity Soft Clipper"; Components: plug_fruity_soft_clipper; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Spectroman\*"; DestDir: "{app}\Fruity Spectroman"; Components: plug_fruity_spectroman; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity Squeeze\*"; DestDir: "{app}\Fruity Squeeze"; Components: plug_fruity_squeeze; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Stereo Enhancer\*"; DestDir: "{app}\Fruity Stereo Enhancer"; Components: plug_fruity_stereo_enhancer; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Stereo Shaper\*"; DestDir: "{app}\Fruity Stereo Shaper"; Components: plug_fruity_stereo_shaper; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity Vocoder\*"; DestDir: "{app}\Fruity Vocoder"; Components: plug_fruity_vocoder; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Fruity WaveShaper\*"; DestDir: "{app}\Fruity WaveShaper"; Components: plug_fruity_waveshaper; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Fruity dB Meter\*"; DestDir: "{app}\Fruity dB Meter"; Components: plug_fruity_db_meter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Gross Beat\*"; DestDir: "{app}\Gross Beat"; Components: plug_gross_beat; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Hyper Chorus\*"; DestDir: "{app}\Hyper Chorus"; Components: plug_hyper_chorus; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Low Lifter\*"; DestDir: "{app}\Low Lifter"; Components: plug_low_lifter; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -133,9 +157,11 @@ Source: "{#DistDir}\Pitch Shifter\*"; DestDir: "{app}\Pitch Shifter"; Components
 Source: "{#DistDir}\Soundgoodizer\*"; DestDir: "{app}\Soundgoodizer"; Components: plug_soundgoodizer; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Spreader\*"; DestDir: "{app}\Spreader"; Components: plug_spreader; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Transient Processor\*"; DestDir: "{app}\Transient Processor"; Components: plug_transient_processor; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "{#DistDir}\Tuner\*"; DestDir: "{app}\Tuner"; Components: plug_tuner; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Transmitter\*"; DestDir: "{app}\Transmitter"; Components: plug_transmitter; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Transporter\*"; DestDir: "{app}\Transporter"; Components: plug_transporter; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Vintage Chorus\*"; DestDir: "{app}\Vintage Chorus"; Components: plug_vintage_chorus; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Vintage Phaser\*"; DestDir: "{app}\Vintage Phaser"; Components: plug_vintage_phaser; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#DistDir}\Vocodex\*"; DestDir: "{app}\Vocodex"; Components: plug_vocodex; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#DistDir}\Wave Candy\*"; DestDir: "{app}\Wave Candy"; Components: plug_wave_candy; Flags: recursesubdirs createallsubdirs ignoreversion
 
 ; No [Registry], no [Run], no [UninstallRun]: the payload is only copied.

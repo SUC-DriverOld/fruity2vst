@@ -67,9 +67,36 @@ public:
     size_t saveStateChunk(const uint8_t **out);
     bool   restoreState(const uint8_t *data, size_t size);
 
+    // ---- transport ----
+    void setTransport(double tempo, int timeSigNumerator, int64_t samplePosition);
+
+    // ---- parameters ----
+    // The plugin's knobs are addressed by index through Message(index, value,
+    // flags).  Their ranges are probed once, when the instance is created.
+    int    paramCount() const { return paramCount_; }
+    double paramNormalized(int index) const;
+    void   setParamNormalized(int index, double value);
+    void   refreshParams();
+    bool   probeParam(int plugIndex, int32_t &low, int32_t &high, int32_t &original);
+    void    onPluginParamChanged(int plugIndex, intptr_t raw);
+    int32_t readParamRaw(int plugIndex);
+    void    writeParamNormalized(int plugIndex, double value);
+
     // ---- editor ----
+    // The plugin reports its own size through Dispatcher(op 5); the profile
+    // values are only a fallback for plugins that do not answer.
+    void    queryEditorSize();
+    int32_t editorWidth() const { return editorW_; }
+    int32_t editorHeight() const { return editorH_; }
+    bool    canResize() const { return editorResizable_; }
     bool showEditor(HWND parent);
     void hideEditor();
+
+    // Reports a knob moved inside the plugin's own editor.
+    void setParamListener(void (*cb)(void *, int, double), void *userData) {
+        paramListener_ = cb;
+        paramListenerData_ = userData;
+    }
 
     // ==== ABI area: offsets are fixed (see above) ====
     std::string dataPath;                 // +0
@@ -98,6 +125,27 @@ public:
 
     // ==== Implementation extras (not read by plugins) ====
     char presetPathScratch[1024];
+
+    // Editor geometry, queried from the plugin at load time.
+    int32_t editorW_ = kEditorW;
+    int32_t editorH_ = kEditorH;
+    bool    editorResizable_ = false;
+
+    // Listener for knob changes made inside the plugin.
+    void (*paramListener_)(void *, int, double) = nullptr;
+    void *paramListenerData_ = nullptr;
+
+    // Transport, pushed by the host while processing.
+    double  transportTempo_ = 0.0;
+    int     transportSig_ = 0;
+    int64_t samplePosition_ = 0;
+
+    // Parameter table, filled by refreshParams() / probed at creation.
+    int     paramCount_ = 0;
+    int     paramPluginIndex_[F2V_MAX_PARAMS] = {};
+    int32_t paramMin_[F2V_MAX_PARAMS] = {};
+    int32_t paramMax_[F2V_MAX_PARAMS] = {};
+    float   paramNorm_[F2V_MAX_PARAMS] = {};
 
 private:
     static LONG WINAPI startupGuard(PEXCEPTION_POINTERS);
@@ -154,7 +202,7 @@ public:
     // setState / getState of IComponent also serve as the controller's
     // setState / getState (single component).
     tresult setComponentState(IBStream *) override;
-    int32   getParameterCount() override { return 0; }
+    int32   getParameterCount() override { ensureLoaded(); return host.paramCount(); }
     tresult getParameterInfo(int32 index, ParameterInfo &info) override;
     tresult getParamStringByValue(ParamID id, NormalizedValue v, String128 s) override;
     tresult getParamValueByString(ParamID id, String128 s, NormalizedValue &v) override;
@@ -162,7 +210,7 @@ public:
     NormalizedValue plainParamToNormalized(ParamID /*id*/, NormalizedValue v) override { return v; }
     NormalizedValue getParamNormalized(ParamID id) override;
     tresult setParamNormalized(ParamID id, NormalizedValue v) override;
-    tresult setComponentHandler(IComponentHandler * /*handler*/) override { return kResultOk; }
+    tresult setComponentHandler(IComponentHandler *handler) override;
     IPlugView *createView(const char *name) override;
 
     // --- IConnectionPoint ---
@@ -172,11 +220,15 @@ public:
 
 
 private:
+    void ensureLoaded();                    // loads the native module on demand
+    static void onParamChanged(void *user, int index, double value);
+
     std::atomic<uint32> refCount{1};
     FruityPlugHostImpl host;
     bool  initialized = false;
     bool  ioActive = false;
     bool  processingState = false;
+    IComponentHandler *handler_ = nullptr;
     IConnectionPoint *peer = nullptr;
 };
 // ---------------------------------------------------------------------------

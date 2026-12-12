@@ -8,7 +8,8 @@ The native plugin DLL is not included. You need your own copy of the plugin you 
 
 - Self-contained: no VST3 SDK, no FL Studio SDK, no runtime dependencies beyond Windows
 - Stereo in / stereo out, 32-bit float processing
-- No VST3 parameters: every knob lives in the plugin's own editor
+- One VST3 parameter per plugin knob, discovered from the plugin itself,
+  so the host can automate and record them
 - Native editor embedded in the host window (HWND)
 - State save / restore through the VST3 component state, so a projects keeps
   the sound after the editor is closed or the project is reopened
@@ -18,7 +19,9 @@ The native plugin DLL is not included. You need your own copy of the plugin you 
 
 - Windows x64 only
 - Stereo only, one main bus
-- MIDI, offline processing, parameter automation and bus arrangement changes are not supported: the host cannot automate the plugin's knobs (the plugin ABI used here does not carry a parameter table)
+- MIDI, offline processing and bus arrangement changes are not supported
+- Parameter names come from the plugin only as indices, so the host shows
+  `Param 1`, `Param 2`, ... instead of the knob names
 - The editor has a fixed size and the plugin must own its `Data` folder for presets
 - Only tested with a small number of plugins; see [docs/porting.md](docs/porting.md)
 

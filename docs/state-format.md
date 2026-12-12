@@ -21,10 +21,10 @@ The total size is `12 + size`.
 2. The plugin state is copied into a COM `IStream` in memory and handed to
    `SaveRestoreState(save = 0)`.
 
-Nothing else is stored: the bridge exposes no parameters, so every value the
-plugin shows in its editor travels inside the plugin's own state. Saving a
-project and reopening it restores the plugin exactly as it was, including the
-editor settings.
+Nothing else is stored: every value the plugin shows in its editor travels
+inside the plugin's own state. Saving a project and reopening it restores the
+plugin exactly as it was, including the editor settings. The parameter cache is
+rebuilt from the plugin after a restore.
 
 ## Compatibility
 
