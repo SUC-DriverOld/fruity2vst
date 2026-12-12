@@ -22,7 +22,7 @@ plugin queries the host through its vtable and may read host fields directly.
 | 0 | +0 | `Destroy(plug)` | free the instance |
 | 1 | +8 | `Dispatcher(plug, op, index, value)` | `op 0` show/hide editor (`value` = parent HWND or 0), `op 1` state change, `op 3` max block size, `op 4` sample rate, `op 11` editor visibility |
 | 3 | +24 | `SaveRestoreState(plug, IStream*, save)` | `save = 1` write, `0` read; a COM `IStream` is passed |
-| 6 | +48 | `Message(plug, id, value, index)` | main parameter: `Message(F2V_MSG_ID, round(amount * 1000), F2V_MSG_INDEX)` |
+| 6 | +48 | `Message(plug, id, value, index)` | used by the plugin for its own notifications; the bridge forwards nothing |
 | 7 | +56 | `Process(plug, in, out, frames)` | interleaved stereo float, in and out may not overlap |
 
 The editor window handle is stored in the plugin object at `+24`
@@ -47,7 +47,7 @@ time. It relies on the MSVC x64 standard library layout
 | +344 | module | handle of the native module |
 | +352 | plugin | plugin instance |
 | +360 | preset entry point | from `F2V_PRESET_FN_RVA`, or null |
-| +372 | amount | main parameter, 0..1 |
+| +372 | amount | reserved, 0 (no host parameter) |
 | +376 | mode | preset index |
 | +380 | host value | last value received through callback op 30, reported as latency |
 | +408, +432, +456 | buffers | interleave / de-interleave / state chunk |
@@ -58,7 +58,7 @@ time. It relies on the MSVC x64 standard library layout
 | Slot | Behaviour |
 |---|---|
 | 0 | `HostCallback(host, magic, opcode, p1, p2)`, see opcodes below |
-| 1 | `OnMessage(host, plug, id, a2, a3)`: `id == F2V_MSG_ID` and `a2` = amount in 0..1000 (editor changed the value) |
+| 1 | `OnMessage(host, plug, id, a2, a3)`: the plugin reports a knob change (`id` = knob index, `a2` = value); ignored, the value stays in the plugin |
 | 6, 14, 16, 20, 25, 26, 27, 38, 41, 42, 13, 45 | return 0 |
 | 17, 18 | return 0.0 (double) |
 | all others | return without touching RAX |

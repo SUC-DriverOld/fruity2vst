@@ -12,8 +12,6 @@
 
 extern HMODULE gModule;   // dllmain.cpp
 
-static const int kModeSteps = kPresetCount > 1 ? kPresetCount - 1 : 1;
-
 // ---------------------------------------------------------------------------
 // FUID helpers
 // ---------------------------------------------------------------------------
@@ -46,18 +44,10 @@ FUID FUID::fromString(const char *s) {
     return r;
 }
 
-static int modeFromNormalized(double v) {
-    int m = (int)(v * (kModeSteps + 0.99));
-    if (m < 0) m = 0;
-    if (m >= kPresetCount) m = kPresetCount - 1;
-    return m;
-}
-
 // ---------------------------------------------------------------------------
 // ShellProcessor
 // ---------------------------------------------------------------------------
 ShellProcessor::ShellProcessor() {
-    host.setListener(this);
 }
 
 ShellProcessor::~ShellProcessor() {
@@ -189,22 +179,9 @@ tresult ShellProcessor::setProcessing(TBool state) {
     return kResultOk;
 }
 
-// process(): apply parameter changes first, then run the audio bridge.
+// process(): run the audio bridge.  The bridge exposes no VST3 parameters, so
+// parameter changes from the host are not forwarded to the plugin.
 tresult ShellProcessor::process(ProcessData &data) {
-    if (data.inputParameterChanges) {
-        int32 n = data.inputParameterChanges->getParameterCount();
-        for (int32 i = 0; i < n; ++i) {
-            IParamValueQueue *q = data.inputParameterChanges->getParameterData(i);
-            if (!q) continue;
-            int32 cnt = q->getPointCount();
-            if (cnt <= 0) continue;
-            int32 off = 0; double v = 0;
-            q->getPoint(cnt - 1, off, v);
-            ParamID id = q->getParameterId();
-            if (id == kParamIdAmount)      host.setAmount(v, /*notify=*/false);
-            else if (id == kParamIdMode)   host.setMode(modeFromNormalized(v), /*notify=*/false);
-        }
-    }
     if (data.numSamples > 0 && data.inputs && data.numInputs > 0 &&
         data.outputs && data.numOutputs > 0) {
         AudioBusBuffers &in  = data.inputs[0];
@@ -227,72 +204,19 @@ tresult ShellProcessor::setComponentState(IBStream *stream) {
     return setState(stream);
 }
 
-tresult ShellProcessor::getParameterInfo(int32 index, ParameterInfo &info) {
-    if (index < 0 || index > 1) return kInvalidArgument;
-    memset(&info, 0, sizeof(info));
-    if (index == 0) {
-        info.id = kParamIdAmount;
-        strToStrBuf(info.title, 128, "Amount");
-        strToStrBuf(info.units, 128, "%");
-        info.defaultNormalizedValue = kDefaultAmount;
-        info.flags = kCanAutomate;
-    } else {
-        info.id = kParamIdMode;
-        strToStrBuf(info.title, 128, "Mode");
-        info.stepCount = kModeSteps;
-        info.flags = kCanAutomate | kIsList;
-    }
-    return kResultOk;
+// The bridge exposes no parameters: all knobs live in the plugin's own editor
+// and are persisted through its state chunk.
+tresult ShellProcessor::getParameterInfo(int32, ParameterInfo &) { return kInvalidArgument; }
+
+NormalizedValue ShellProcessor::getParamNormalized(ParamID) { return 0; }
+
+tresult ShellProcessor::setParamNormalized(ParamID, NormalizedValue) { return kInvalidArgument; }
+
+tresult ShellProcessor::getParamStringByValue(ParamID, NormalizedValue, String128) {
+    return kInvalidArgument;
 }
 
-NormalizedValue ShellProcessor::getParamNormalized(ParamID id) {
-    if (id == kParamIdAmount) return host.amount;
-    if (id == kParamIdMode)   return (double)host.mode / kModeSteps;
-    return 0;
-}
-
-tresult ShellProcessor::setParamNormalized(ParamID id, NormalizedValue v) {
-    if (id == kParamIdAmount) host.setAmount(v, true);
-    else if (id == kParamIdMode) host.setMode(modeFromNormalized(v), true);
-    else return kInvalidArgument;
-    return kResultOk;
-}
-
-// Amount -> "75.0", Mode -> "A".."Z"
-tresult ShellProcessor::getParamStringByValue(ParamID id, NormalizedValue v, String128 s) {
-    if (!s) return kInvalidArgument;
-    char tmp[32];
-    if (id == kParamIdAmount) {
-        snprintf(tmp, sizeof(tmp), "%.1f", v * 100.0);
-    } else if (id == kParamIdMode) {
-        int m = modeFromNormalized(v);
-        snprintf(tmp, sizeof(tmp), "%c", (char)('A' + (m < 26 ? m : 25)));
-    } else return kInvalidArgument;
-    strToStrBuf(s, 128, tmp);
-    return kResultOk;
-}
-
-tresult ShellProcessor::getParamValueByString(ParamID id, String128 s, NormalizedValue &v) {
-    if (!s) return kInvalidArgument;
-    char tmp[128];
-    int i = 0;
-    for (; i + 1 < (int)sizeof(tmp) && s[i]; ++i) tmp[i] = (char)s[i];
-    tmp[i] = 0;
-    char *end = nullptr;
-    double d = strtod(tmp, &end);
-    if (id == kParamIdAmount) {
-        if (end == tmp) return kResultFalse;
-        v = d / 100.0;
-        if (v < 0) v = 0;
-        if (v > 1) v = 1;
-        return kResultOk;
-    }
-    if (id == kParamIdMode) {
-        char c = tmp[0] | 0x20;
-        if (c >= 'a' && c < 'a' + kPresetCount) { v = (double)(c - 'a') / kModeSteps; return kResultOk; }
-        if (end != tmp) { v = d; return kResultOk; }
-        return kResultFalse;
-    }
+tresult ShellProcessor::getParamValueByString(ParamID, String128, NormalizedValue &) {
     return kInvalidArgument;
 }
 
@@ -326,7 +250,6 @@ tresult ShellProcessor::disconnect(IConnectionPoint *other) {
 }
 
 // The values live in the host object itself, so there is nothing to mirror.
-void ShellProcessor::onHostParamChanged(int) {}
 
 // ---------------------------------------------------------------------------
 // ShellPlugView

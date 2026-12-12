@@ -31,10 +31,10 @@ Steps:
 | 07 | `setupProcessing` | 512 samples, 44100 Hz |
 | 08 | `setActive(true)` | |
 | 09 | `process` | output of a 440 Hz sine is finite and not silent |
-| 10 | parameters | two parameters, Amount read |
-| 11 | `setParamNormalized` | Amount set to 0.25 and read back |
+| 10 | parameters | parameter count is zero |
+| 11 | `getState` | plugin state saved with a 12 byte header |
 | 12 | `getState` | chunk header parsed, size consistent |
-| 13 | `setState` | Amount restored from the chunk |
+| 12 | `setState` | restored into a second instance, chunk compared byte for byte |
 | 13b | `attached` / `removed` | native editor attached to a scratch window and detached |
 | 14 | `terminate`, `release` | clean shutdown, exit code 0 |
 
@@ -52,7 +52,7 @@ Before shipping a target, check in a real host:
 
 - The plugin appears after a rescan and loads without errors.
 - The editor opens, is sized correctly and reacts to mouse input.
-- Automating Amount and Mode changes the sound.
+- The plugin's own editor changes the sound, and the state round trip keeps it.
 - Saving and reloading a project restores the state.
 - Removing the plugin instance does not crash the host.
 

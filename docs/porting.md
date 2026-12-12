@@ -17,59 +17,60 @@ To build for a real target, add a file `src/target_profile.h` next to
 | `F2V_CLASS_ID` | 16 class id bytes, TUID layout |
 | `F2V_DLL_NAME` | file name of the native plugin module |
 | `F2V_EXTRA_DLL_DIRS` | extra folders to search for the module, `%VAR%` is expanded |
-| `F2V_PRESET_FN_RVA` | offset of an entry point that selects a preset by index, `0u` = none |
 | `F2V_COMPAT_PATCHES` | list of `{ rva, bytes, length }` patches applied to the module after loading |
 | `F2V_EDITOR_W`, `F2V_EDITOR_H` | editor size in pixels |
-| `F2V_DEFAULT_AMOUNT` | initial value of the Amount parameter |
-| `F2V_PRESET_COUNT` | number of steps of the Mode parameter |
-| `F2V_MSG_ID`, `F2V_MSG_INDEX` | `Message(id, value, index)` arguments used for the Amount parameter |
 
 ## Folder layout
 
-Dependency resolution is the most common reason for a plugin that "does not
-show up": the native module loads further DLLs from its own folder at run
-time, so the VST3, the native module, its companion DLLs and its data
-folders have to sit together.
+The supported layout is flat: one folder per plugin with the `.vst3` directly
+inside it, next to the native module and its data.
 
 ```
-<folder>\
-    MyPlugin.vst3              the built fruity2vst module
-    MyPlugin_x64.dll           native plugin module
-    <further DLLs>             companion DLLs of the native module
-    Artwork\                   plugin resources
-    Data\                      plugin data
-    Presets\                   must contain the plugin's preset files
+<VST3 folder>\
+    Blend2D.dll                shared DLLs, once for all plugins
+    dsp_ippv2_x64.dll
+    freetype_x64.dll
+    QuickFontCache_x64.dll
+    ILTools_x64.dll
+    ildsp_x64.dll
+    ILSvg_x64.dll
+    Frequency Splitter\
+        engine_x64.dll         engine shared by several plugins
+    <Plugin name>\
+        <Plugin name>.vst3     the shell
+        <Plugin>_x64.dll       native plugin module
+        engine_x64.dll         engine module, if the plugin has its own
+        Artwork\ Data\         plugin resources, copied unchanged
 ```
-
-Both placements work:
-
-- **Flat**: everything in one folder next to the VST3. Convenient for testing.
-- **VST3 bundle**: the same files inside
-  `MyPlugin.vst3\Contents\x86_64-win\`.
 
 Rules:
 
-1. **Keep the companion DLLs next to the native module.** Import tables only
-   list system DLLs; the rest is loaded by the module itself. fruity2vst adds
-   the module's folder to the DLL search path before loading it, so no other
-   location is searched.
+1. **Keep the native module and its own files together.** Import tables only
+   list system DLLs; everything else is loaded by the module itself.
 2. **Copy the data folders unchanged, including the preset files.** The first
    folder containing `Data\Presets` becomes the data root handed to the
    plugin. An empty `Data\Presets` is not enough: the plugin reads its preset
-   files while the instance is created and fails without them.
-3. **One target per folder.** Two native modules with overlapping companion
+   files while the instance is created.
+3. **Shared DLLs live once, in a parent folder.** The shell registers its own
+   folder and its parents as DLL search paths, so the common DLLs sit in
+   `<VST3 folder>` instead of being duplicated into every plugin folder.
+4. **Some plugins load a separate engine module.** `engine_x64.dll` sits next
+   to the plugin DLL when the plugin ships one; plugins that borrow the engine
+   of another plugin also find it in a sibling folder.
+5. **One target per folder.** Two native modules with overlapping companion
    DLL names in one folder will load the wrong file.
 
 If `initialize` fails, check this list first.
 
 ## Where the module is searched
 
-1. Folder of `fruity2vst.vst3`, then its parent and grand-parent folder.
+1. Folder of the shell, then its parent and grand-parent folder.
 2. The folders in `F2V_EXTRA_DLL_DIRS`.
 
 The first folder containing `Data\Presets` (searched in the same order, plus
-the module's folder) becomes the data root handed to the plugin. The folder
-of the module is added to the DLL search path so its own dependencies load.
+the module's folder) becomes the data root handed to the plugin. Every
+candidate folder is added to the DLL search path, so companion DLLs are found
+next to the module and one level up.
 
 ## Checklist for a new target
 
@@ -81,13 +82,9 @@ of the module is added to the DLL search path so its own dependencies load.
    makes it easy to compare with the value your DAW shows.
 3. Set `F2V_DLL_NAME` and, if the module lives elsewhere, `F2V_EXTRA_DLL_DIRS`.
 4. Measure the editor and set `F2V_EDITOR_W` / `F2V_EDITOR_H`.
-5. Find out how the plugin expects its parameters:
-   - Is there one continuous value sent through `Message`? Which id and index?
-   - Is there an entry point that selects presets? At which offset?
-   Set `F2V_MSG_ID`, `F2V_MSG_INDEX`, `F2V_DEFAULT_AMOUNT`, `F2V_PRESET_COUNT`
-   and `F2V_PRESET_FN_RVA` accordingly.
+5. If the plugin loads a separate engine module, copy it next to the plugin.
 6. Build and run the smoke test (see [testing.md](testing.md)).
-7. Load the plugin in a DAW and check editor, automation and state recall.
+7. Load the plugin in a DAW and check the editor and state recall.
 
 ## Example profile
 
@@ -101,19 +98,18 @@ of the module is added to the DLL search path so its own dependencies load.
     { 0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88, \
       0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x00 }
 #define F2V_DLL_NAME       "MyPlugin_x64.dll"
-#define F2V_EXTRA_DLL_DIRS { "%CommonProgramFiles%\\VST3\\MyPlugin\\Contents\\x86_64-win" }
+#define F2V_EXTRA_DLL_DIRS { "%CommonProgramFiles%\\VST3\\fruity2vst" }
 #define F2V_EDITOR_W       640
 #define F2V_EDITOR_H       480
-#define F2V_PRESET_COUNT   1          // Mode parameter has a single step
-#define F2V_DEFAULT_AMOUNT 0.5f
-#define F2V_MSG_ID         5
-#define F2V_MSG_INDEX      0
 ```
 
 ## Notes
 
-- `F2V_PRESET_FN_RVA` and `F2V_COMPAT_PATCHES` are offsets inside the loaded
-  module and therefore break with every new build of the target. Leave them
-  at their defaults unless you maintain the target yourself.
+- `F2V_COMPAT_PATCHES` contains offsets inside the loaded module and therefore
+  breaks with every new build of the target. Leave the list empty unless you
+  maintain the target yourself.
+- The bridge has no VST3 parameters. Every knob stays in the plugin's own
+  editor and is persisted through the plugin's state chunk, so the DAW cannot
+  automate it and the plugin does not report values back to the host.
 - Only use this with plugins you are allowed to use, and do not distribute
   native plugin binaries that are not yours.

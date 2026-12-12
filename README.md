@@ -8,16 +8,17 @@ The native plugin DLL is not included. You need your own copy of the plugin you 
 
 - Self-contained: no VST3 SDK, no FL Studio SDK, no runtime dependencies beyond Windows
 - Stereo in / stereo out, 32-bit float processing
-- Two automatable parameters: **Amount** and **Mode**
+- No VST3 parameters: every knob lives in the plugin's own editor
 - Native editor embedded in the host window (HWND)
-- State save / restore through the VST3 component state
+- State save / restore through the VST3 component state, so a projects keeps
+  the sound after the editor is closed or the project is reopened
 - One header (`src/config.h`) holds everything specific to a target plugin
 
 ## Limitations
 
 - Windows x64 only
 - Stereo only, one main bus
-- MIDI, offline processing, sample-accurate automation and bus arrangement changes are not supported
+- MIDI, offline processing, parameter automation and bus arrangement changes are not supported: the host cannot automate the plugin's knobs (the plugin ABI used here does not carry a parameter table)
 - The editor has a fixed size and the plugin must own its `Data` folder for presets
 - Only tested with a small number of plugins; see [docs/porting.md](docs/porting.md)
 
@@ -34,18 +35,27 @@ The result is `build/Release/fruity2vst.vst3`.
 
 ## Install
 
-1. Copy `fruity2vst.vst3` into a bundle folder:
-   `<VST3 folder>/fruity2vst.vst3/Contents/x86_64-win/fruity2vst.vst3`
-2. Put the native plugin DLL, its companion DLLs and its `Data` folder (with
-   the preset files) either in the same folder or in a location listed in
-   `kExtraDllDirs`. Copying the main DLL alone is not enough, see
-   [Folder layout](docs/porting.md#folder-layout).
-3. Rescan plugins in your DAW.
+The supported layout is flat: one folder per plugin, the `.vst3` directly
+inside it, next to the native DLL and its data folders.
+
+```
+<VST3 folder>/<Plugin name>/
+    <Plugin name>.vst3        the shell
+    <Plugin>_x64.dll          native plugin module
+    engine_x64.dll            engine module, when the plugin uses one
+    Artwork/ Data/            plugin resources, copied as they are
+<VST3 folder>/                shared DLLs used by all plugins (Blend2D,
+                              dsp_ippv2_x64, freetype_x64, ...)
+```
+
+Copy the whole `dist` folder over, then rescan plugins in your DAW. The shell
+registers its own folder and its parents as DLL search paths, so the shared
+DLLs are resolved from the parent folder and kept only once.
 
 ## Test
 
 `tests/smoke_test.py` loads the VST3 without a DAW and runs a full plugin cycle
-(instantiate, initialize, process audio, read parameters, save state, terminate).
+(instantiate, initialize, process audio, save/restore state, terminate).
 
 ```
 python tests/smoke_test.py path/to/fruity2vst.vst3

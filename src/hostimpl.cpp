@@ -33,10 +33,9 @@ FruityPlugHostImpl::FruityPlugHostImpl() {
     BuildHostFaceVtables();
     pmVt   = PmFaceVtable();               // +32  path manager sub-object
     hostVt = HostFaceVtable();             // +72  host interface
-    flags80 = 0x140200;
+    flags80 = 24002099;
     selfPtr = this;                        // +328  back pointer
     InitializeCriticalSection(&cs);
-    amount = kDefaultAmount;
     memset(presetPathScratch, 0, sizeof(presetPathScratch));
 
     // A small top-level window standing in for the host application.  The
@@ -85,17 +84,52 @@ void FruityPlugHostImpl::shutdown() {
 // instance is being created, which raises an access violation.  When the
 // faulting context matches that pattern the tag bit is cleared, the
 // registers are repaired and execution continues.
+//
+// The pattern is checked with VirtualQuery first: the faulting context may
+// hold any value (that is the nature of a crash), so dereferencing it
+// unchecked would replace the plugin's exception with a fault inside the
+// guard and hide the real problem from the host.
 // ---------------------------------------------------------------------------
+namespace {
+
+struct RegionInfo {
+    bool readable;
+    size_t available;
+};
+
+RegionInfo probeMemory(const void *address) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (VirtualQuery(address, &mbi, sizeof(mbi)) != sizeof(mbi)) return { false, 0 };
+    if (mbi.State != MEM_COMMIT) return { false, 0 };
+    if (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return { false, 0 };
+    auto base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    auto end = base + mbi.RegionSize;
+    auto here = reinterpret_cast<uintptr_t>(address);
+    return { true, here < end ? static_cast<size_t>(end - here) : 0 };
+}
+
+}  // namespace
+
 LONG WINAPI FruityPlugHostImpl::startupGuard(PEXCEPTION_POINTERS ep) {
     if (ep->ExceptionRecord->ExceptionCode != 0xC0000005) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT *c = ep->ContextRecord;
-    if (!(c->Rax & 1)) return EXCEPTION_CONTINUE_SEARCH;
-    if (!c->Rbx || *(uint64_t *)(c->Rbx + 188) != c->Rax) return EXCEPTION_CONTINUE_SEARCH;
+    if (!c->Rax || !(c->Rax & 1)) return EXCEPTION_CONTINUE_SEARCH;
+    if (!c->Rbx) return EXCEPTION_CONTINUE_SEARCH;
+
+    // The field the pattern refers to and the pointer it holds must both be
+    // readable before anything is dereferenced.
+    const auto fieldAddress = reinterpret_cast<void *>(c->Rbx + 188);
+    if (!probeMemory(fieldAddress).readable || probeMemory(fieldAddress).available < sizeof(uint64_t))
+        return EXCEPTION_CONTINUE_SEARCH;
+    auto slot = reinterpret_cast<uint64_t *>(fieldAddress);
+    if (*slot != c->Rax) return EXCEPTION_CONTINUE_SEARCH;
+
     uint64_t fixed = c->Rax & ~1ull;
-    *(uint64_t *)(c->Rbx + 188) = fixed;
+    if (!probeMemory(reinterpret_cast<void *>(fixed)).readable) return EXCEPTION_CONTINUE_SEARCH;
+    *slot = fixed;
     c->Rax = fixed;
     c->Rcx = fixed;
-    c->Rdi = *(uint64_t *)fixed;
+    c->Rdi = *reinterpret_cast<uint64_t *>(fixed);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -119,15 +153,16 @@ static std::string expandEnv(const char *s) {
     return (n > 0 && n < sizeof(out)) ? std::string(out) : std::string(s);
 }
 
-static void selectPreset(FruityPlugHostImpl *h, int index) {
-    using Fn = intptr_t(__fastcall *)(void *, int);
-    ((Fn)h->presetFn)(h->plug, index);
+// AddDllDirectory only accepts wide strings.
+static std::wstring toWide(const std::string &s) {
+    if (s.empty()) return std::wstring();
+    int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring w(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, &w[0], n);
+    return w;
 }
 
-static void sendAmount(FruityPlugHostImpl *h) {
-    h->plug->vt->Message(h->plug, kPluginMsgAmount,
-                         (intptr_t)(int)(h->amount * 1000.0f + 0.5f), kPluginMsgParamIdx);
-}
 
 // ---------------------------------------------------------------------------
 // Loader
@@ -167,9 +202,17 @@ bool FruityPlugHostImpl::loadNativeModule(HMODULE vst3Module) {
     pathManagerPath = dataPath;
 
     // 3) Make dependencies of the native module resolvable, then load it.
-    std::string searchDir = !dataPath.empty() ? dataPath : dllPath.substr(0, dllPath.rfind('\\'));
-    SetDllDirectoryA(searchDir.c_str());
-    hLib = LoadLibraryA(dllPath.c_str());
+    //
+    // A flat layout keeps the shared DLLs once, in a parent folder of the
+    // plugin, so every candidate folder is registered as a search directory
+    // instead of relying on a single SetDllDirectory.
+    for (const auto &d : dirs) {
+        if (!d.empty() && fileExists(d)) AddDllDirectory(toWide(d).c_str());
+    }
+    if (!dataPath.empty()) AddDllDirectory(toWide(dataPath).c_str());
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS);
+    hLib = LoadLibraryExA(dllPath.c_str(), nullptr,
+                          LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_USER_DIRS);
     if (!hLib) return false;
 
     // 4) Optional compatibility patches from the profile.
@@ -188,14 +231,12 @@ bool FruityPlugHostImpl::loadNativeModule(HMODULE vst3Module) {
     // 5) Exports / entry points.
     auto createPlug = (CreatePlugInstance_t)GetProcAddress(hLib, "CreatePlugInstance");
     if (!createPlug) { FreeLibrary(hLib); hLib = nullptr; return false; }
-    presetFn = kPresetFnRVA ? (void *)((uint8_t *)hLib + kPresetFnRVA) : nullptr;
 
     // 6) Create the plugin instance (guarded).  The host interface is *this + 72.
     void *veh = AddVectoredExceptionHandler(1, startupGuard);
     TFruityPlug *p = createPlug(reinterpret_cast<TFruityPlugHost *>((char *)this + 72), 1234);
     if (veh) RemoveVectoredExceptionHandler(veh);
     if (!p) {
-        presetFn = nullptr;
         FreeLibrary(hLib);
         hLib = nullptr;
         return false;
@@ -208,9 +249,6 @@ bool FruityPlugHostImpl::loadNativeModule(HMODULE vst3Module) {
     plug->vt->Dispatcher(plug, 11, 0, 1);        // editor visibility
     plug->vt->Dispatcher(plug, 1, 0, 0);         // state change
 
-    amount = kDefaultAmount;
-    if (presetFn) selectPreset(this, 0);
-    sendAmount(this);
     return true;
 }
 
@@ -235,33 +273,6 @@ void FruityPlugHostImpl::processAudio(float *inL, float *inR, float *outL, float
     }
 }
 
-// ---------------------------------------------------------------------------
-// Parameters
-// ---------------------------------------------------------------------------
-void FruityPlugHostImpl::setAmount(double norm, bool notify) {
-    if (norm < 0) norm = 0;
-    if (norm > 1) norm = 1;
-    amount = (float)norm;
-    if (plug) {
-        EnterCriticalSection(&cs);
-        sendAmount(this);
-        LeaveCriticalSection(&cs);
-    }
-    if (notify) notifyParamChanged(0);
-}
-
-void FruityPlugHostImpl::setMode(int m, bool notify) {
-    if (m < 0) m = 0;
-    if (m >= kPresetCount) m = kPresetCount - 1;
-    mode = m;
-    if (plug) {
-        EnterCriticalSection(&cs);
-        if (presetFn) selectPreset(this, mode);
-        sendAmount(this);
-        LeaveCriticalSection(&cs);
-    }
-    if (notify) notifyParamChanged(1);
-}
 
 void FruityPlugHostImpl::setSampleRate(double sr) {
     if (!plug) return;
@@ -281,7 +292,7 @@ void FruityPlugHostImpl::setBlockSize(uint32 bs) {
 // State
 //
 // Chunk layout (little-endian):
-//   char[4] tag | u32 version | u32 mode | float amount | u32 size | plugin state[]
+//   char[4] tag | u32 version | u32 size | plugin state[]
 // ---------------------------------------------------------------------------
 size_t FruityPlugHostImpl::saveStateChunk(const uint8_t **out) {
     *out = nullptr;
@@ -298,14 +309,12 @@ size_t FruityPlugHostImpl::saveStateChunk(const uint8_t **out) {
     void *mem = GlobalLock(hg);
     size_t sz = GlobalSize(hg);
 
-    stateChunk.resize(sz + 20);
+    stateChunk.resize(sz + 12);
     uint8_t *h = stateChunk.data();
     memcpy(h + 0, kStateTag, 4);
-    *(uint32_t *)(h + 4)  = kStateVersion;
-    *(uint32_t *)(h + 8)  = (uint32_t)mode;
-    *(float    *)(h + 12) = amount;
-    *(uint32_t *)(h + 16) = (uint32_t)sz;
-    if (sz && mem) memcpy(h + 20, mem, sz);
+    *(uint32_t *)(h + 4) = kStateVersion;
+    *(uint32_t *)(h + 8) = (uint32_t)sz;
+    if (sz && mem) memcpy(h + 12, mem, sz);
 
     GlobalUnlock(hg);
     stream->Release();
@@ -314,23 +323,17 @@ size_t FruityPlugHostImpl::saveStateChunk(const uint8_t **out) {
 }
 
 bool FruityPlugHostImpl::restoreState(const uint8_t *data, size_t size) {
-    if (!plug || !data || size < 20) return false;
+    if (!plug || !data || size < 12) return false;
     if (memcmp(data, kStateTag, 4) != 0) return false;
+    if (*(const uint32_t *)(data + 4) != kStateVersion) return false;
+    uint32_t dataSize = *(const uint32_t *)(data + 8);
 
-    int newMode = (int)*(const uint32_t *)(data + 8);
-    if (newMode < 0) newMode = 0;
-    if (newMode >= kPresetCount) newMode = kPresetCount - 1;
-    float newAmount = *(const float *)(data + 12);
-    if (!(newAmount >= 0.0f)) newAmount = 0.0f;      // also rejects NaN
-    if (newAmount > 1) newAmount = 1;
-    uint32_t dataSize = *(const uint32_t *)(data + 16);
-
-    // 1) Plugin state.
-    if (dataSize && 20 + (size_t)dataSize <= size) {
+    // Plugin state.
+    if (dataSize && 12 + (size_t)dataSize <= size) {
         HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, dataSize);
         if (hg) {
             void *mem = GlobalLock(hg);
-            memcpy(mem, data + 20, dataSize);
+            memcpy(mem, data + 12, dataSize);
             GlobalUnlock(hg);
             IStream *stream = nullptr;
             if (CreateStreamOnHGlobal(hg, TRUE, &stream) == 0 && stream) {   // stream owns hg
@@ -344,22 +347,50 @@ bool FruityPlugHostImpl::restoreState(const uint8_t *data, size_t size) {
         }
     }
 
-    // 2) Mode, then the main value.
-    mode = newMode;
-    if (presetFn) selectPreset(this, mode);
-    sendAmount(this);
-    amount = newAmount;
-    sendAmount(this);
     return true;
 }
 
 // ---------------------------------------------------------------------------
 // Editor
+//
+// The plugin object does not always carry the editor window in its documented
+// field (some builds keep an unrelated value there), so the window is looked
+// up among the children of the parent we handed over: the editor is the
+// largest visible child at that point.
 // ---------------------------------------------------------------------------
+namespace {
+
+struct FindEditorCtx {
+    HWND  best;
+    LONG  bestArea;
+    DWORD bestFlags;
+};
+
+}  // namespace
+
+static HWND findEditorWindow(HWND parent, HWND preferred) {
+    if (preferred && IsWindow(preferred) && GetParent(preferred) == parent) return preferred;
+
+    FindEditorCtx ctx{ nullptr, -1, 0 };
+    EnumChildWindows(parent, [](HWND window, LPARAM param) -> BOOL {
+        FindEditorCtx *c = reinterpret_cast<FindEditorCtx *>(param);
+        if (!IsWindowVisible(window)) return TRUE;
+        RECT rect{};
+        if (!GetWindowRect(window, &rect)) return TRUE;
+        LONG area = (rect.right - rect.left) * (rect.bottom - rect.top);
+        if (area > c->bestArea) {
+            c->best = window;
+            c->bestArea = area;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&ctx));
+    return ctx.best;
+}
+
 bool FruityPlugHostImpl::showEditor(HWND parent) {
     if (!plug) return false;
     plug->vt->Dispatcher(plug, 0, 0, (intptr_t)parent);
-    HWND ed = plug->EditorHandle;
+    HWND ed = findEditorWindow(parent, plug->EditorHandle);
     if (!ed) return false;
     SetParent(ed, parent);
     LONG_PTR st = GetWindowLongPtrA(ed, GWL_STYLE);
@@ -451,17 +482,11 @@ intptr_t HostFace_hostCallback(char *face, intptr_t /*magic*/, int opcode,
     }
 }
 
-// Slot [1]: message from the plugin (its editor changed the main value).
-intptr_t HostFace_onMessage(char *face, void * /*plug*/, int id, intptr_t a2, intptr_t /*a3*/) {
-    FruityPlugHostImpl *h = faceOwner(face);
-    if (id != kPluginMsgAmount) return 0;
-    double v = (double)a2 / 1000.0;
-    if (v < 0) v = 0;
-    if (v > 1) v = 1;
-    if (fabs(v - h->amount) > 0.0005) {
-        h->amount = (float)v;
-        h->notifyParamChanged(0);
-    }
+// Slot [1]: the plugin reports a parameter change from its own editor.  The
+// bridge exposes no VST3 parameters, so these notifications are ignored; the
+// value is already stored inside the plugin and travels in its state chunk.
+intptr_t HostFace_onMessage(char *, void * /*plug*/, int /*id*/, intptr_t /*a2*/,
+                            intptr_t /*a3*/) {
     return 0;
 }
 

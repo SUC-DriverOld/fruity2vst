@@ -18,11 +18,6 @@
 #include <atomic>
 #include <windows.h>
 
-// Notified when the plugin itself changes a parameter (editor interaction).
-struct HostParamListener {
-    virtual void onHostParamChanged(int paramIdx) = 0;
-    virtual ~HostParamListener() = default;
-};
 
 class ShellProcessor;
 
@@ -63,10 +58,8 @@ public:
     void shutdown();                       // destroy plugin instance, unload module
     bool isLoaded() const { return plug != nullptr; }
 
-    // ---- audio and parameters ----
+    // ---- audio ----
     void processAudio(float *inL, float *inR, float *outL, float *outR, int frames);
-    void setAmount(double norm, bool notify);
-    void setMode(int mode, bool notify);
     void setSampleRate(double sr);         // -> Dispatcher(op 4)
     void setBlockSize(uint32 bs);          // -> Dispatcher(op 3)
 
@@ -78,26 +71,23 @@ public:
     bool showEditor(HWND parent);
     void hideEditor();
 
-    void setListener(HostParamListener *l) { listener = l; }
-    void notifyParamChanged(int paramIdx) { if (listener) listener->onHostParamChanged(paramIdx); }
-
     // ==== ABI area: offsets are fixed (see above) ====
     std::string dataPath;                 // +0
     void **pmVt = nullptr;                // +32
     std::string pathManagerPath;          // +40
     void **hostVt = nullptr;              // +72
-    uint64_t flags80 = 0x140200;          // +80
+    uint64_t flags80 = 24002099;          // +80 host version; plugins below it use legacy paths
     HWND   hostWindow = nullptr;          // +88  read directly by plugins
     uint64_t reserved96[29] = {};         // +96..+327
     FruityPlugHostImpl *selfPtr;          // +328
     HWND   window336 = nullptr;           // +336
     HMODULE hLib = nullptr;               // +344
     TFruityPlug *plug = nullptr;          // +352
-    void *presetFn = nullptr;             // +360
+    void *presetFn = nullptr;             // +360 (reserved for layout)
     bool  patched = false;                // +368
-    float amount = kDefaultAmount;        // +372
-    int   mode = 0;                       // +376
-    uint32 hostParamValue = 0;            // +380
+    float amount = 0.0f;                  // +372 (reserved for layout)
+    int   mode = 0;                       // +376 (reserved for layout)
+    uint32 hostParamValue = 0;            // +380 value last received from the plugin
     void *cb384 = nullptr;                // +384
     void *obj392 = nullptr;               // +392
     void *listener400 = nullptr;          // +400
@@ -108,7 +98,6 @@ public:
 
     // ==== Implementation extras (not read by plugins) ====
     char presetPathScratch[1024];
-    HostParamListener *listener = nullptr;
 
 private:
     static LONG WINAPI startupGuard(PEXCEPTION_POINTERS);
@@ -125,8 +114,7 @@ void **PmFaceVtable();                    // 12 slots, installed at +32
 class ShellProcessor final : public IComponent,
                               public IAudioProcessor,
                               public IEditController,
-                              public IVstConnectionPoint,
-                              public HostParamListener {
+                              public IVstConnectionPoint {
 public:
     ShellProcessor();
     ~ShellProcessor();
@@ -166,7 +154,7 @@ public:
     // setState / getState of IComponent also serve as the controller's
     // setState / getState (single component).
     tresult setComponentState(IBStream *) override;
-    int32   getParameterCount() override { return 2; }
+    int32   getParameterCount() override { return 0; }
     tresult getParameterInfo(int32 index, ParameterInfo &info) override;
     tresult getParamStringByValue(ParamID id, NormalizedValue v, String128 s) override;
     tresult getParamValueByString(ParamID id, String128 s, NormalizedValue &v) override;
@@ -182,8 +170,6 @@ public:
     tresult disconnect(IConnectionPoint *other) override;
     tresult notify(IMessage * /*message*/) override { return kNotImplemented; }
 
-    // HostParamListener: the plugin changed a value from its own editor.
-    void onHostParamChanged(int paramIdx) override;
 
 private:
     std::atomic<uint32> refCount{1};

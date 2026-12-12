@@ -32,7 +32,7 @@ Native plugin DLL (not part of this project)
 
 1. The host calls `GetPluginFactory` and `createInstance` with the class id.
 2. `initialize` loads the native module, creates the plugin instance and
-   applies the initial configuration (sample rate, block size, default amount,
+   applies the initial configuration (sample rate, block size, editor visibility,
    preset 0). If the module cannot be loaded, `initialize` returns `kResultFalse`.
 3. The host negotiates buses (`setBusArrangements`) and calls `setupProcessing`.
    Sample rate and block size are forwarded to the plugin.
@@ -54,6 +54,7 @@ lock, so automation and audio never reach the plugin at the same time.
 ## Fixed assumptions
 
 - One stereo main input and one stereo main output, 32-bit float only.
-- Two parameters: `Amount` (id 0) and `Mode` (id 1).
+- No parameters: every knob belongs to the plugin's own editor and is
+  persisted inside the plugin's state chunk.
 - The plugin is created through the export `CreatePlugInstance`.
 - The editor is a Win32 window (`HWND` platform type) of fixed size.
